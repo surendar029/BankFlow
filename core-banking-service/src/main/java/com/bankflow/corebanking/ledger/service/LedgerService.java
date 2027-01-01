@@ -17,9 +17,9 @@ public interface LedgerService {
             @DecimalMin(value = "0.01", message = "Ledger amount must be greater than zero") BigDecimal amount
     );
 
-    List<LedgerEntry> getEntriesByAccount(Long accountId);
+    List<LedgerEntry> getEntriesByAccount(Long accountId, Long customerId);
 
-    List<LedgerEntry> getEntriesByTransfer(Long transferId);
+    List<LedgerEntry> getEntriesByTransfer(Long transferId, Long customerId);
 
-    BigDecimal calculateBalance(Long accountId);
+    BigDecimal calculateBalance(Long accountId, Long customerId);
 }

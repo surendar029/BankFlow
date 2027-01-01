@@ -2,12 +2,15 @@ package dev.project.auth_service.auth;
 
 import dev.project.auth_service.user.UserEntity;
 
+import java.time.Instant;
+
 public record UserProfileResponse(
         Long id,
         String username,
         String email,
         String role,
-        boolean active
+        boolean active,
+        Instant createdAt
 ) {
     public static UserProfileResponse from(UserEntity user) {
         return new UserProfileResponse(
@@ -15,7 +18,8 @@ public record UserProfileResponse(
                 user.getUsername(),
                 user.getEmail(),
                 "ROLE_" + user.getUserRole().name(),
-                user.isActive()
+                user.isActive(),
+                user.getCreatedAt()
         );
     }
 }

@@ -1,3 +1,4 @@
+
 package dev.project.auth_service.user;
 
 import jakarta.persistence.*;
@@ -9,6 +10,7 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
+import java.time.Instant;
 
 @Data
 @Builder
@@ -43,4 +45,14 @@ public class UserEntity {
     @Builder.Default
     @Column(nullable = false)
     private boolean isActive=true;
+
+    @Column(name = "created_at", nullable = false, updatable = false)
+    private Instant createdAt;
+
+    @PrePersist
+    void onCreate() {
+        if (this.createdAt == null) {
+            this.createdAt = Instant.now();
+        }
+    }
 }

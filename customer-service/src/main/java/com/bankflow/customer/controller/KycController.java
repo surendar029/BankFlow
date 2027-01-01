@@ -2,10 +2,12 @@ package com.bankflow.customer.controller;
 
 import com.bankflow.customer.dto.request.KycRequest;
 import com.bankflow.customer.dto.response.KycResponse;
+import com.bankflow.customer.security.AuthenticatedUser;
 import com.bankflow.customer.service.KycService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -22,16 +24,16 @@ public class KycController {
 
     @PostMapping
     public ResponseEntity<KycResponse> submitKyc(
-            @RequestHeader("X-User-Id") Long userId,
+            @AuthenticationPrincipal AuthenticatedUser user,
             @Valid @RequestBody KycRequest request
     ) {
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(kycService.submitKyc(userId, request));
+                .body(kycService.submitKyc(user.userId(), request));
     }
 
     @GetMapping("/me")
-    public ResponseEntity<KycResponse> getMyKyc(@RequestHeader("X-User-Id") Long userId) {
-        return ResponseEntity.ok(kycService.getMyKyc(userId));
+    public ResponseEntity<KycResponse> getMyKyc(@AuthenticationPrincipal AuthenticatedUser user) {
+        return ResponseEntity.ok(kycService.getMyKyc(user.userId()));
     }
 
     @GetMapping("/admin/pending")
@@ -42,16 +44,16 @@ public class KycController {
     @PutMapping("/admin/{kycId}/approve")
     public ResponseEntity<KycResponse> approveKyc(
             @PathVariable Long kycId,
-            @RequestHeader("X-User-Id") Long adminUserId
+            @AuthenticationPrincipal AuthenticatedUser admin
     ) {
-        return ResponseEntity.ok(kycService.approveKyc(kycId, adminUserId));
+        return ResponseEntity.ok(kycService.approveKyc(kycId, admin.userId()));
     }
 
     @PutMapping("/admin/{kycId}/reject")
     public ResponseEntity<KycResponse> rejectKyc(
             @PathVariable Long kycId,
-            @RequestHeader("X-User-Id") Long adminUserId
+            @AuthenticationPrincipal AuthenticatedUser admin
     ) {
-        return ResponseEntity.ok(kycService.rejectKyc(kycId, adminUserId));
+        return ResponseEntity.ok(kycService.rejectKyc(kycId, admin.userId()));
     }
 }

@@ -6,6 +6,7 @@ import io.jsonwebtoken.Claims;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.core.GrantedAuthority;
 
+import java.time.Instant;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -19,12 +20,14 @@ class JwtServiceTest {
     @Test
     void generateAndParseTokenIncludesExpectedClaimsAndAuthorities() {
         JwtService jwtService = new JwtService(TEST_SECRET, 900_000L);
+        Instant createdAt = Instant.parse("2026-12-01T10:00:00Z");
         UserEntity user = UserEntity.builder()
                 .id(42L)
                 .username("alex.mercer")
                 .email("alex.mercer@bankflow.io")
                 .password("encoded-password")
                 .userRole(UserRole.ADMIN)
+                .createdAt(createdAt)
                 .build();
 
         String token = jwtService.generateToken(user);
@@ -34,6 +37,7 @@ class JwtServiceTest {
         assertThat(claims.getSubject()).isEqualTo("alex.mercer@bankflow.io");
         assertThat(claims.get("userId", Long.class)).isEqualTo(42L);
         assertThat(claims.get("username", String.class)).isEqualTo("alex.mercer");
+        assertThat(claims.get("userCreatedAt", String.class)).isEqualTo("2026-12-01T10:00:00Z");
         assertThat(authorities).extracting(GrantedAuthority::getAuthority).containsExactly("ROLE_ADMIN");
         assertThat(jwtService.getExpirationSeconds()).isEqualTo(900L);
     }

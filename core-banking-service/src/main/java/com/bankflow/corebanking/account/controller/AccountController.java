@@ -3,9 +3,13 @@ package com.bankflow.corebanking.account.controller;
 import com.bankflow.corebanking.account.dto.AccountResponse;
 import com.bankflow.corebanking.account.dto.CreateAccountRequest;
 import com.bankflow.corebanking.account.service.AccountService;
+import com.bankflow.corebanking.client.CustomerServiceClient;
+import com.bankflow.corebanking.security.AuthenticatedUser;
 import jakarta.validation.Valid;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -15,33 +19,37 @@ import java.util.List;
 public class AccountController {
 
     private final AccountService accountService;
+    private final CustomerServiceClient customerServiceClient;
 
-    public AccountController(AccountService accountService) {
+    public AccountController(AccountService accountService, CustomerServiceClient customerServiceClient) {
         this.accountService = accountService;
+        this.customerServiceClient = customerServiceClient;
     }
 
     @PostMapping
     public ResponseEntity<AccountResponse> createAccount(
-            @RequestHeader("X-Customer-Id") Long customerId,
+            @AuthenticationPrincipal AuthenticatedUser user,
+            @RequestHeader(HttpHeaders.AUTHORIZATION) String authorizationHeader,
             @Valid @RequestBody CreateAccountRequest request
     ) {
+        customerServiceClient.verifyCustomerKyc(authorizationHeader);
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(accountService.createAccount(customerId, request));
+                .body(accountService.createAccount(user.userId(), request));
     }
 
     @GetMapping
     public ResponseEntity<List<AccountResponse>> getMyAccounts(
-            @RequestHeader("X-Customer-Id") Long customerId
+            @AuthenticationPrincipal AuthenticatedUser user
     ) {
-        return ResponseEntity.ok(accountService.getAccountsByCustomer(customerId));
+        return ResponseEntity.ok(accountService.getAccountsByCustomer(user.userId()));
     }
 
     @GetMapping("/{accountId}")
     public ResponseEntity<AccountResponse> getAccountById(
             @PathVariable Long accountId,
-            @RequestHeader("X-Customer-Id") Long customerId
+            @AuthenticationPrincipal AuthenticatedUser user
     ) {
-        return ResponseEntity.ok(accountService.getAccountById(accountId, customerId));
+        return ResponseEntity.ok(accountService.getAccountById(accountId, user.userId()));
     }
 
     @GetMapping("/number/{accountNumber}")

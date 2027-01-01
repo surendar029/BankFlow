@@ -14,3 +14,22 @@ spring:
     hibernate:
       ddl-auto: update
     open-in-view: false
+
+jwt:
+  secret: ${JWT_SECRET:V5qP9kL2xN8rJ4mT7wY3eH6aF1zC0dRsQ8uB5gNvLpX9cMk2tHy7fJe4iAoW6nZd}
+
+fraud:
+  base-url: ${FRAUD_SERVICE_URL:http://FRAUD-DETECTION-SERVICE}
+  service-key: ${FRAUD_SERVICE_KEY:bankflow-internal-fraud-key-dev}
+  fail-closed: ${FRAUD_FAIL_CLOSED:true}
+
+customer:
+  base-url: ${CUSTOMER_SERVICE_URL:http://CUSTOMER-SERVICE}
+  verify-kyc-on-account-open: ${VERIFY_KYC_ON_ACCOUNT_OPEN:true}
+
+eureka:
+  instance:
+    prefer-ip-address: true
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URI:http://localhost:8761/eureka/}

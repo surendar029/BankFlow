@@ -44,11 +44,13 @@ public class JwtService {
     public String generateToken(UserEntity user) {
         Instant now = Instant.now();
         Instant expiry = now.plusMillis(expirationMs);
+        Instant userCreatedAt = user.getCreatedAt() != null ? user.getCreatedAt() : now;
 
         return Jwts.builder()
                 .subject(user.getEmail())
                 .claim("userId", user.getId())
                 .claim("username", user.getUsername())
+                .claim("userCreatedAt", userCreatedAt.toString())
                 .claim("roles", List.of("ROLE_" + user.getUserRole().name()))
                 .issuedAt(Date.from(now))
                 .expiration(Date.from(expiry))

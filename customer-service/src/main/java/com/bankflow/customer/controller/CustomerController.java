@@ -3,10 +3,12 @@ package com.bankflow.customer.controller;
 import com.bankflow.customer.dto.request.LegalCustomerRequest;
 import com.bankflow.customer.dto.request.NaturalCustomerRequest;
 import com.bankflow.customer.dto.response.CustomerResponse;
+import com.bankflow.customer.security.AuthenticatedUser;
 import com.bankflow.customer.service.CustomerService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -21,43 +23,41 @@ public class CustomerController {
 
     @PostMapping("/natural")
     public ResponseEntity<CustomerResponse> createNatural(
-            @RequestHeader("X-User-Id") Long userId,
-            @RequestHeader("X-User-Email") String email,
+            @AuthenticationPrincipal AuthenticatedUser user,
             @Valid @RequestBody NaturalCustomerRequest request
     ) {
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(customerService.createNatural(userId, email, request));
+                .body(customerService.createNatural(user.userId(), user.email(), request));
     }
 
     @PutMapping("/natural")
     public ResponseEntity<CustomerResponse> updateNatural(
-            @RequestHeader("X-User-Id") Long userId,
+            @AuthenticationPrincipal AuthenticatedUser user,
             @Valid @RequestBody NaturalCustomerRequest request
     ) {
-        return ResponseEntity.ok(customerService.updateNatural(userId, request));
+        return ResponseEntity.ok(customerService.updateNatural(user.userId(), request));
     }
 
     @PostMapping("/legal")
     public ResponseEntity<CustomerResponse> createLegal(
-            @RequestHeader("X-User-Id") Long userId,
-            @RequestHeader("X-User-Email") String email,
+            @AuthenticationPrincipal AuthenticatedUser user,
             @Valid @RequestBody LegalCustomerRequest request
     ) {
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(customerService.createLegal(userId, email, request));
+                .body(customerService.createLegal(user.userId(), user.email(), request));
     }
 
     @PutMapping("/legal")
     public ResponseEntity<CustomerResponse> updateLegal(
-            @RequestHeader("X-User-Id") Long userId,
+            @AuthenticationPrincipal AuthenticatedUser user,
             @Valid @RequestBody LegalCustomerRequest request
     ) {
-        return ResponseEntity.ok(customerService.updateLegal(userId, request));
+        return ResponseEntity.ok(customerService.updateLegal(user.userId(), request));
     }
 
     @GetMapping("/me")
-    public ResponseEntity<CustomerResponse> getMyProfile(@RequestHeader("X-User-Id") Long userId) {
-        return ResponseEntity.ok(customerService.getMyProfile(userId));
+    public ResponseEntity<CustomerResponse> getMyProfile(@AuthenticationPrincipal AuthenticatedUser user) {
+        return ResponseEntity.ok(customerService.getMyProfile(user.userId()));
     }
 
     @GetMapping("/admin/{customerId}")

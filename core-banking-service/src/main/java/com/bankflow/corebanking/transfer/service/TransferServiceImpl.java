@@ -4,6 +4,7 @@ import com.bankflow.corebanking.account.entity.Account;
 import com.bankflow.corebanking.account.entity.AccountStatus;
 import com.bankflow.corebanking.account.entity.AccountType;
 import com.bankflow.corebanking.account.repository.AccountRepository;
+import com.bankflow.corebanking.client.FraudDetectionClient;
 import com.bankflow.corebanking.exception.BadRequestException;
 import com.bankflow.corebanking.exception.ResourceNotFoundException;
 import com.bankflow.corebanking.ledger.service.LedgerService;
@@ -15,9 +16,11 @@ import com.bankflow.corebanking.transfer.entity.TransferStatus;
 import com.bankflow.corebanking.transfer.repository.TransferRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.validation.annotation.Validated;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 
@@ -30,15 +33,21 @@ public class TransferServiceImpl implements TransferService {
     private final AccountRepository accountRepository;
     private final TransferRepository transferRepository;
     private final LedgerService ledgerService;
+    private final FraudDetectionClient fraudDetectionClient;
+    private final TransactionTemplate transactionTemplate;
 
     public TransferServiceImpl(
             AccountRepository accountRepository,
             TransferRepository transferRepository,
-            LedgerService ledgerService
+            LedgerService ledgerService,
+            FraudDetectionClient fraudDetectionClient,
+            TransactionTemplate transactionTemplate
     ) {
         this.accountRepository = accountRepository;
         this.transferRepository = transferRepository;
         this.ledgerService = ledgerService;
+        this.fraudDetectionClient = fraudDetectionClient;
+        this.transactionTemplate = transactionTemplate;
     }
 
     @Override
@@ -55,7 +64,6 @@ public class TransferServiceImpl implements TransferService {
             throw new BadRequestException("Cannot deposit directly into system cash account");
         }
 
-        // Ensure the BankFlow system settlement account exists for double-entry bookkeeping
         Account systemAccount = getOrCreateSystemCashAccount();
         Account target = lockAccount(targetNumber);
 
@@ -83,8 +91,12 @@ public class TransferServiceImpl implements TransferService {
     }
 
     @Override
-    @Transactional
-    public TransferResponse transfer(Long customerId, TransferRequest request) {
+    public TransferResponse transfer(
+            Long customerId,
+            Instant userCreatedAt,
+            String clientIp,
+            TransferRequest request
+    ) {
         String idempotencyKey = request.idempotencyKey().trim();
         Optional<Transfer> existing = transferRepository.findByIdempotencyKey(idempotencyKey);
         if (existing.isPresent()) {
@@ -97,56 +109,76 @@ public class TransferServiceImpl implements TransferService {
             throw new BadRequestException("Sender and receiver accounts must be different");
         }
 
-        // Lock both accounts in a consistent order to prevent deadlocks
-        String firstKey = fromNumber.compareTo(toNumber) < 0 ? fromNumber : toNumber;
-        String secondKey = fromNumber.compareTo(toNumber) < 0 ? toNumber : fromNumber;
+        // Pre-validate WITHOUT holding PESSIMISTIC_WRITE locks during the external HTTP fraud check
+        Account previewFrom = accountRepository.findByAccountNumber(fromNumber)
+                .orElseThrow(() -> new ResourceNotFoundException("Account not found: " + fromNumber));
+        Account previewTo = accountRepository.findByAccountNumber(toNumber)
+                .orElseThrow(() -> new ResourceNotFoundException("Account not found: " + toNumber));
 
-        Account first = lockAccount(firstKey);
-        Account second = lockAccount(secondKey);
+        validateTransferRules(previewFrom, previewTo, customerId, request.amount());
 
-        Account from = fromNumber.equals(first.getAccountNumber()) ? first : second;
-        Account to = toNumber.equals(first.getAccountNumber()) ? first : second;
+        fraudDetectionClient.evaluateOrThrow(new FraudDetectionClient.FraudCheckRequest(
+                idempotencyKey,
+                customerId,
+                "NATURAL",
+                userCreatedAt,
+                previewFrom.getId(),
+                previewTo.getId(),
+                request.amount(),
+                previewFrom.getCurrency(),
+                "TRANSFER",
+                clientIp
+        ));
 
-        if (!from.getCustomerId().equals(customerId)) {
-            throw new BadRequestException("You do not own the sender account");
-        }
-        if (from.getStatus() != AccountStatus.ACTIVE) {
-            throw new BadRequestException("Sender account is not active");
-        }
-        if (to.getStatus() != AccountStatus.ACTIVE) {
-            throw new BadRequestException("Receiver account is not active");
-        }
+        // Short atomic transaction with sorted PESSIMISTIC_WRITE locks
+        return transactionTemplate.execute(status -> {
+            Optional<Transfer> replay = transferRepository.findByIdempotencyKey(idempotencyKey);
+            if (replay.isPresent()) {
+                return TransferResponse.from(replay.get());
+            }
 
-        BigDecimal amount = request.amount();
-        if (from.getBalance().compareTo(amount) < 0) {
-            throw new BadRequestException("Insufficient balance");
-        }
+            String firstKey = fromNumber.compareTo(toNumber) < 0 ? fromNumber : toNumber;
+            String secondKey = fromNumber.compareTo(toNumber) < 0 ? toNumber : fromNumber;
 
-        Transfer transfer = Transfer.builder()
-                .fromAccountId(from.getId())
-                .toAccountId(to.getId())
-                .amount(amount)
-                .status(TransferStatus.COMPLETED)
-                .idempotencyKey(idempotencyKey)
-                .build();
-        Transfer saved = transferRepository.save(transfer);
+            Account first = lockAccount(firstKey);
+            Account second = lockAccount(secondKey);
 
-        // Record immutable double-entry DEBIT + CREDIT rows
-        ledgerService.recordTransfer(saved.getId(), from.getId(), to.getId(), amount);
+            Account from = fromNumber.equals(first.getAccountNumber()) ? first : second;
+            Account to = toNumber.equals(first.getAccountNumber()) ? first : second;
 
-        // Update cached account balances in the same transaction
-        from.setBalance(from.getBalance().subtract(amount));
-        to.setBalance(to.getBalance().add(amount));
-        accountRepository.saveAll(List.of(from, to));
+            validateTransferRules(from, to, customerId, request.amount());
 
-        return TransferResponse.from(saved);
+            BigDecimal amount = request.amount();
+            Transfer transfer = Transfer.builder()
+                    .fromAccountId(from.getId())
+                    .toAccountId(to.getId())
+                    .amount(amount)
+                    .status(TransferStatus.COMPLETED)
+                    .idempotencyKey(idempotencyKey)
+                    .build();
+            Transfer saved = transferRepository.save(transfer);
+
+            ledgerService.recordTransfer(saved.getId(), from.getId(), to.getId(), amount);
+
+            from.setBalance(from.getBalance().subtract(amount));
+            to.setBalance(to.getBalance().add(amount));
+            accountRepository.saveAll(List.of(from, to));
+
+            return TransferResponse.from(saved);
+        });
     }
 
     @Override
     @Transactional(readOnly = true)
-    public TransferResponse getTransferById(Long transferId) {
+    public TransferResponse getTransferById(Long transferId, Long customerId) {
         Transfer transfer = transferRepository.findById(transferId)
                 .orElseThrow(() -> new ResourceNotFoundException("Transfer not found"));
+
+        boolean ownsFrom = accountRepository.findByIdAndCustomerId(transfer.getFromAccountId(), customerId).isPresent();
+        boolean ownsTo = accountRepository.findByIdAndCustomerId(transfer.getToAccountId(), customerId).isPresent();
+        if (!ownsFrom && !ownsTo) {
+            throw new ResourceNotFoundException("Transfer not found");
+        }
         return TransferResponse.from(transfer);
     }
 
@@ -158,6 +190,21 @@ public class TransferServiceImpl implements TransferService {
         return transferRepository.findByFromAccountIdOrToAccountIdOrderByCreatedAtDesc(accountId, accountId).stream()
                 .map(TransferResponse::from)
                 .toList();
+    }
+
+    private void validateTransferRules(Account from, Account to, Long customerId, BigDecimal amount) {
+        if (!from.getCustomerId().equals(customerId)) {
+            throw new BadRequestException("You do not own the sender account");
+        }
+        if (from.getStatus() != AccountStatus.ACTIVE) {
+            throw new BadRequestException("Sender account is not active");
+        }
+        if (to.getStatus() != AccountStatus.ACTIVE) {
+            throw new BadRequestException("Receiver account is not active");
+        }
+        if (from.getBalance().compareTo(amount) < 0) {
+            throw new BadRequestException("Insufficient balance");
+        }
     }
 
     private Account lockAccount(String accountNumber) {
